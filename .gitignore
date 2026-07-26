@@ -1,10 +1,25 @@
 # Python
 __pycache__/
 *.py[cod]
-*.sqlite3
-*.db
+*.egg-info/
 .venv/
 venv/
-.env
-*.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+cover.out
+
+# Build
+dist/
+build/
+
+# IDE
+.idea/
+
+# OS
+.DS_Store
+
+# Local env
+.env

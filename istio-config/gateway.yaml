@@ -1,0 +1,107 @@
+# ============================================
+# API 网关配置 - Gateway
+# 定义 Ingress Gateway 的监听器和 TLS 配置
+#
+# 使用:
+#   kubectl apply -f gateway.yaml
+#   kubectl get gateway
+# ============================================
+
+---
+# Python System API Gateway
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: python-system-gateway
+  namespace: default
+  labels:
+    app: python-system
+    component: api-gateway
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  # HTTP 服务器 (自动跳转 HTTPS)
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - "api.example.com"
+    - "*.example.com"
+    - "localhost"
+    tls:
+      httpsRedirect: true
+
+  # HTTPS 服务器 (主)
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    hosts:
+    - "api.example.com"
+    - "*.example.com"
+    - "localhost"
+    tls:
+      mode: SIMPLE
+      credentialName: python-system-tls  # Kubernetes Secret 名称
+
+---
+# 方式 1: 使用 cert-manager 自动签发证书 (推荐)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: python-system-tls
+  namespace: default
+spec:
+  secretName: python-system-tls  # 与 Gateway 中的 credentialName 对应
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+  - "api.example.com"
+  - "*.example.com"
+  - "localhost"
+  usages:
+  - digital signature
+  - key encipherment
+
+---
+# ClusterIssuer (Let's Encrypt 生产环境)
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@example.com  # 替换为你的邮箱
+    privateKeySecretRef:
+      name: letsencrypt-prod-key
+    solvers:
+    - http01:
+        ingress:
+          class: istio
+
+---
+# ClusterIssuer (Let's Encrypt 测试环境)
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: admin@example.com
+    privateKeySecretRef:
+      name: letsencrypt-staging-key
+    solvers:
+    - http01:
+        ingress:
+          class: istio
+
+# 方式 2: 手动创建 TLS Secret (测试用):
+# openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+#   -keyout tls.key -out tls.crt \
+#   -subj "/CN=api.example.com/O=Python System"
+# kubectl create secret tls python-system-tls --cert=tls.crt --key=tls.key -n default

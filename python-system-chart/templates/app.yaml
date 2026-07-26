@@ -1,0 +1,113 @@
+{{- $registry := .Values.global.imageRegistry -}}
+{{- define "imageRef" -}}
+{{- if .registry }}{{ .registry }}/{{ .repository }}:{{ .tag }}{{ else }}{{ .repository }}:{{ .tag }}{{ end }}
+{{- end -}}
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: python-app
+  labels:
+    app: python-app
+    release: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.pythonApp.replicaCount }}
+  selector:
+    matchLabels:
+      app: python-app
+  template:
+    metadata:
+      labels:
+        app: python-app
+        version: v1
+    spec:
+      containers:
+        - name: python-app
+          image: "{{ include "imageRef" (dict "registry" $registry "repository" .Values.pythonApp.image.repository "tag" .Values.pythonApp.image.tag) }}"
+          imagePullPolicy: {{ .Values.pythonApp.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.pythonApp.service.port }}
+          env:
+            - name: APP_PORT
+              value: "{{ .Values.pythonApp.service.port }}"
+            - name: APP_MODE
+              value: {{ .Values.pythonApp.config.appMode | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.pythonApp.config.logLevel | quote }}
+            - name: DB_HOST
+              value: postgres-app
+            - name: DB_PORT
+              value: "{{ .Values.postgresApp.port }}"
+            - name: DB_USER
+              value: {{ .Values.postgresApp.user | quote }}
+            - name: DB_NAME
+              value: {{ .Values.postgresApp.db | quote }}
+            - name: DB_PASSWORD
+              value: {{ .Values.postgresApp.password | quote }}
+            - name: DB_SSLMODE
+              value: "disable"
+            - name: NATS_URL
+              value: "nats://nats:{{ .Values.nats.clientPort }}"
+            - name: QUEUE_GROUP
+              value: {{ .Values.pythonApp.config.queueGroup | quote }}
+            - name: CORS_ALLOWED_ORIGINS
+              value: {{ join "," .Values.cors.allowedOrigins | quote }}
+            - name: CORS_ALLOWED_METHODS
+              value: {{ join "," .Values.cors.allowedMethods | quote }}
+            - name: CORS_ALLOWED_HEADERS
+              value: {{ join "," .Values.cors.allowedHeaders | quote }}
+          resources:
+            {{- toYaml .Values.pythonApp.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /admin/health/liveness
+              port: {{ .Values.pythonApp.service.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /admin/health/readiness
+              port: {{ .Values.pythonApp.service.port }}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: python-app
+  labels:
+    app: python-app
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.pythonApp.service.port }}
+      targetPort: {{ .Values.pythonApp.service.port }}
+      protocol: TCP
+      name: http
+  selector:
+    app: python-app
+{{- if .Values.pythonApp.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: python-app
+  labels:
+    app: python-app
+    release: {{ .Release.Name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: python-app
+  minReplicas: {{ .Values.pythonApp.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.pythonApp.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.pythonApp.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

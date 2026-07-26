@@ -1,0 +1,35 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "make: 启动基础设施",
+      "type": "shell",
+      "command": "docker compose up -d",
+      "group": "build"
+    },
+    {
+      "label": "make: 数据库迁移",
+      "type": "shell",
+      "command": "make migrate",
+      "group": "build"
+    },
+    {
+      "label": "make: 安装依赖",
+      "type": "shell",
+      "command": "make install",
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "make: 测试",
+      "type": "shell",
+      "command": "make test",
+      "group": { "kind": "test", "isDefault": true }
+    },
+    {
+      "label": "make: Lint",
+      "type": "shell",
+      "command": "make lint",
+      "group": "build"
+    }
+  ]
+}

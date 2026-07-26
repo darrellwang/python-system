@@ -1,0 +1,231 @@
+{{- if .Values.postgresApp.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-app
+  labels:
+    app: postgres-app
+    release: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: postgres-app
+  template:
+    metadata:
+      labels:
+        app: postgres-app
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresApp.image | quote }}
+          ports:
+            - containerPort: {{ .Values.postgresApp.port }}
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresApp.db | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.postgresApp.user | quote }}
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.postgresApp.password | quote }}
+          {{- if .Values.postgresApp.persistence.enabled }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+              subPath: postgres
+          {{- end }}
+      {{- if .Values.postgresApp.persistence.enabled }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-app-data
+      {{- end }}
+{{- if .Values.postgresApp.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-app-data
+  labels:
+    app: postgres-app
+    release: {{ .Release.Name }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.postgresApp.persistence.size }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-app
+  labels:
+    app: postgres-app
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.postgresApp.port }}
+      targetPort: {{ .Values.postgresApp.port }}
+      protocol: TCP
+      name: postgresql
+  selector:
+    app: postgres-app
+{{- end }}
+{{- if .Values.postgresApp2.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-app2
+  labels:
+    app: postgres-app2
+    release: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: postgres-app2
+  template:
+    metadata:
+      labels:
+        app: postgres-app2
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresApp2.image | quote }}
+          ports:
+            - containerPort: {{ .Values.postgresApp2.port }}
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.postgresApp2.db | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.postgresApp2.user | quote }}
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.postgresApp2.password | quote }}
+          {{- if .Values.postgresApp2.persistence.enabled }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+              subPath: postgres
+          {{- end }}
+      {{- if .Values.postgresApp2.persistence.enabled }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-app2-data
+      {{- end }}
+{{- if .Values.postgresApp2.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-app2-data
+  labels:
+    app: postgres-app2
+    release: {{ .Release.Name }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.postgresApp2.persistence.size }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-app2
+  labels:
+    app: postgres-app2
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.postgresApp2.port }}
+      targetPort: {{ .Values.postgresApp2.port }}
+      protocol: TCP
+      name: postgresql
+  selector:
+    app: postgres-app2
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nats
+  labels:
+    app: nats
+    release: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: nats
+  template:
+    metadata:
+      labels:
+        app: nats
+    spec:
+      containers:
+        - name: nats
+          image: {{ .Values.nats.image | quote }}
+          args: ["-js"]
+          ports:
+            - containerPort: {{ .Values.nats.clientPort }}
+              name: client
+            - containerPort: {{ .Values.nats.monitorPort }}
+              name: monitor
+          {{- if .Values.nats.persistence.enabled }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          {{- end }}
+      {{- if .Values.nats.persistence.enabled }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: nats-data
+      {{- end }}
+{{- if .Values.nats.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nats-data
+  labels:
+    app: nats
+    release: {{ .Release.Name }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.nats.persistence.size }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  labels:
+    app: nats
+    release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.nats.clientPort }}
+      targetPort: {{ .Values.nats.clientPort }}
+      protocol: TCP
+      name: client
+    - port: {{ .Values.nats.monitorPort }}
+      targetPort: {{ .Values.nats.monitorPort }}
+      protocol: TCP
+      name: monitor
+  selector:
+    app: nats

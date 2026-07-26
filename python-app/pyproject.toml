@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "python-app"
+version = "0.1.0"
+description = "Item service (FastAPI, hexagonal architecture, :8080)"
+requires-python = ">=3.12"
+dependencies = [
+    "python-commons",
+    "python-events",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "asyncpg>=0.29",
+    "nats-py>=2.7",
+    "alembic>=1.13",
+    "sqlalchemy[asyncio]>=2.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/python_app"]

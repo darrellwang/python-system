@@ -1,0 +1,32 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: python-system
+  labels:
+    release: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /rest/v1/items
+            pathType: Prefix
+            backend:
+              service:
+                name: python-app
+                port:
+                  number: {{ .Values.pythonApp.service.port }}
+          - path: /rest/v1/orders
+            pathType: Prefix
+            backend:
+              service:
+                name: python-app2
+                port:
+                  number: {{ .Values.pythonApp2.service.port }}
+{{- end }}

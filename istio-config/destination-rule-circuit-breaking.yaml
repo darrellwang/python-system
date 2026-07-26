@@ -1,0 +1,167 @@
+# ============================================
+# 熔断 + 连接池 + 负载均衡配置 - DestinationRule
+# 为 python-app 和 python-app2 配置熔断策略
+#
+# 使用:
+#   kubectl apply -f destination-rule-circuit-breaking.yaml
+#   kubectl get destinationrule
+#   kubectl delete -f destination-rule-circuit-breaking.yaml
+# ============================================
+
+---
+# python-app (Item Service) 熔断配置
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: python-app-circuit-breaking
+  namespace: default
+  labels:
+    app: python-app
+    component: circuit-breaking
+spec:
+  host: python-app
+  trafficPolicy:
+    # 负载均衡 - 最少连接
+    loadBalancer:
+      simple: LEAST_CONN
+    # 连接池配置 - 防止连接耗尽
+    connectionPool:
+      tcp:
+        maxConnections: 100
+        connectTimeout: 30s
+        tcpKeepalive:
+          time: 7200s
+          interval: 75s
+          probes: 9
+      http:
+        http1MaxPendingRequests: 50
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+        maxRetries: 3
+        idleTimeout: 3600s
+    # 异常检测 (熔断): 连续 5 次 5xx/网关错误，熔断 30s，最多驱逐 50% 实例
+    outlierDetection:
+      consecutiveGatewayErrors: 5
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+      minHealthPercent: 30
+      failureDrag: 50s
+  # 子集定义 (用于版本路由/灰度)
+  subsets:
+  - name: v1
+    labels:
+      version: v1
+    trafficPolicy:
+      loadBalancer:
+        simple: ROUND_ROBIN
+  - name: v2
+    labels:
+      version: v2
+    trafficPolicy:
+      connectionPool:
+        tcp:
+          maxConnections: 50
+        http:
+          http1MaxPendingRequests: 25
+      outlierDetection:
+        consecutive5xxErrors: 3   # v2 更严格
+        baseEjectionTime: 60s
+
+---
+# python-app2 (Order Service) 熔断配置
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: python-app2-circuit-breaking
+  namespace: default
+  labels:
+    app: python-app2
+    component: circuit-breaking
+spec:
+  host: python-app2
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_CONN
+    connectionPool:
+      tcp:
+        maxConnections: 100
+        connectTimeout: 30s
+        tcpKeepalive:
+          time: 7200s
+          interval: 75s
+          probes: 9
+      http:
+        http1MaxPendingRequests: 50
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+        maxRetries: 3
+        idleTimeout: 3600s
+    outlierDetection:
+      consecutiveGatewayErrors: 5
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+      minHealthPercent: 30
+      failureDrag: 50s
+  subsets:
+  - name: v1
+    labels:
+      version: v1
+    trafficPolicy:
+      loadBalancer:
+        simple: ROUND_ROBIN
+  - name: v2
+    labels:
+      version: v2
+    trafficPolicy:
+      loadBalancer:
+        simple: LEAST_CONN
+      connectionPool:
+        tcp:
+          maxConnections: 50
+        http:
+          http1MaxPendingRequests: 25
+      outlierDetection:
+        consecutive5xxErrors: 3
+        baseEjectionTime: 60s
+
+---
+# PostgreSQL 熔断配置 (可选)
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: postgres-circuit-breaking
+  namespace: default
+spec:
+  host: postgres-app
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 50
+        connectTimeout: 10s
+    outlierDetection:
+      consecutiveGatewayErrors: 3
+      interval: 10s
+      baseEjectionTime: 60s
+
+---
+# NATS 熔断配置 (可选)
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: nats-circuit-breaking
+  namespace: default
+spec:
+  host: nats
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 50
+        connectTimeout: 10s
+    outlierDetection:
+      consecutiveGatewayErrors: 3
+      interval: 10s
+      baseEjectionTime: 60s

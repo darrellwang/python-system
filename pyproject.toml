@@ -1,0 +1,41 @@
+[project]
+name = "python-system"
+version = "0.1.0"
+description = "Production-grade Python microservices system (FastAPI + Hexagonal Architecture + NATS + PostgreSQL)"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.6",
+    "debugpy>=1.8",
+]
+
+[tool.uv.workspace]
+members = ["python-app", "python-app2", "python-commons", "python-events"]
+
+[tool.uv.sources]
+python-commons = { workspace = true }
+python-events = { workspace = true }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["python-app/tests", "python-app2/tests", "python-commons/tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = [
+    "python-app/src",
+    "python-app2/src",
+    "python-commons/src",
+    "python-events/src",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["python_app", "python_app2", "python_commons", "python_events"]

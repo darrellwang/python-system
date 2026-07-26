@@ -1,0 +1,89 @@
+global:
+  environment: dev
+  imageRegistry: ""
+
+pythonApp:
+  image:
+    repository: python-app
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  service:
+    port: 8080
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+  config:
+    appMode: PROD
+    logLevel: info
+    queueGroup: python-app-queue
+
+pythonApp2:
+  image:
+    repository: python-app2
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  service:
+    port: 8081
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+  config:
+    appMode: PROD
+    logLevel: info
+    queueGroup: python-app2-queue
+    itemServiceUrl: http://python-app:8080
+
+postgresApp:
+  enabled: true
+  image: postgres:16-alpine
+  port: 5432
+  db: app_db
+  user: app_user
+  password: change-me   # 生产必须修改，建议改用 Kubernetes Secret 注入
+  persistence:
+    enabled: true
+    size: 8Gi
+
+postgresApp2:
+  enabled: true
+  image: postgres:16-alpine
+  port: 5432
+  db: app2_db
+  user: app2_user
+  password: change-me   # 生产必须修改
+  persistence:
+    enabled: true
+    size: 8Gi
+
+nats:
+  image: nats:2.10-alpine
+  clientPort: 4222
+  monitorPort: 8222
+  persistence:
+    enabled: true
+    size: 5Gi
+
+# 经典 Ingress 默认关闭：生产环境统一走 Istio Gateway，
+# 避免双入口绕过 Mesh 治理（对应 golang-system 已知问题 #1 的修正）。
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  host: api.example.com
+
+cors:
+  allowedOrigins: ["https://app.example.com"]
+  allowedMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+  allowedHeaders: ["Content-Type", "X-Request-ID", "X-Organization-ID", "X-User-ID"]

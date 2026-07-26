@@ -1,0 +1,180 @@
+# ============================================
+# 限流配置 - EnvoyFilter (本地令牌桶限流)
+# python-app: 100 桶容量 / 10 QPS 补充
+# python-app2: 50 桶容量 / 5 QPS 补充 (更严格)
+# 超限返回 429 Too Many Requests
+#
+# 使用:
+#   kubectl apply -f envoy-filter-rate-limiting.yaml
+#   kubectl exec deployment/python-app -c istio-proxy -- curl localhost:15000/stats | grep rate_limit
+#   kubectl delete -f envoy-filter-rate-limiting.yaml
+# ============================================
+
+---
+# python-app (Item Service) 限流配置
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: python-app-rate-limiting
+  namespace: default
+  labels:
+    app: python-app
+    component: rate-limiting
+spec:
+  workloadSelector:
+    labels:
+      app: python-app
+  configPatches:
+  - applyTo: HTTP_FILTER
+    match:
+      context: SIDECAR_INBOUND
+      listener:
+        filterChain:
+          filter:
+            name: "envoy.filters.network.http_connection_manager"
+    patch:
+      operation: INSERT_BEFORE
+      value:
+        name: envoy.filters.http.local_ratelimit
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+          stat_prefix: local_rate_limit
+          token_bucket:
+            max_tokens: 100
+            tokens_per_fill: 10
+            fill_interval: 1s
+          filter_enabled:
+            runtime_key: local_rate_limit_enabled
+            default_value: true
+          filter_enforced:
+            runtime_key: local_rate_limit_enforced
+            default_value: true
+          response_headers_to_add:
+          - header:
+              key: "x-rate-limit-limit"
+              value: "100"
+            append: false
+          - header:
+              key: "x-rate-limit-remaining"
+              value: "90"
+            append: false
+          - header:
+              key: "x-rate-limit-reset"
+              value: "1"
+            append: false
+          status:
+            code: "429"
+          response_headers_to_add:
+          - header:
+              key: "content-type"
+              value: "application/json"
+            append: false
+          - header:
+              key: "retry-after"
+              value: "1"
+            append: false
+
+---
+# python-app2 (Order Service) 限流配置
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: python-app2-rate-limiting
+  namespace: default
+  labels:
+    app: python-app2
+    component: rate-limiting
+spec:
+  workloadSelector:
+    labels:
+      app: python-app2
+  configPatches:
+  - applyTo: HTTP_FILTER
+    match:
+      context: SIDECAR_INBOUND
+      listener:
+        filterChain:
+          filter:
+            name: "envoy.filters.network.http_connection_manager"
+    patch:
+      operation: INSERT_BEFORE
+      value:
+        name: envoy.filters.http.local_ratelimit
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+          stat_prefix: local_rate_limit
+          token_bucket:
+            max_tokens: 50
+            tokens_per_fill: 5
+            fill_interval: 1s
+          filter_enabled:
+            runtime_key: local_rate_limit_enabled
+            default_value: true
+          filter_enforced:
+            runtime_key: local_rate_limit_enforced
+            default_value: true
+          response_headers_to_add:
+          - header:
+              key: "x-rate-limit-limit"
+              value: "50"
+            append: false
+          - header:
+              key: "x-rate-limit-remaining"
+              value: "45"
+            append: false
+          - header:
+              key: "x-rate-limit-reset"
+              value: "1"
+            append: false
+          status:
+            code: "429"
+          response_headers_to_add:
+          - header:
+              key: "content-type"
+              value: "application/json"
+            append: false
+          - header:
+              key: "retry-after"
+              value: "1"
+            append: false
+
+---
+# 服务间调用的超时与重试 (VirtualService)
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: python-app-timeout-retry
+  namespace: default
+spec:
+  hosts:
+  - python-app
+  http:
+  - route:
+    - destination:
+        host: python-app
+        subset: v1
+    timeout: 10s
+    retries:
+      attempts: 3
+      perTryTimeout: 3s
+      retryOn: 5xx,connect-failure,refused-stream,gateway-error,envoy-ratelimited
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: python-app2-timeout-retry
+  namespace: default
+spec:
+  hosts:
+  - python-app2
+  http:
+  - route:
+    - destination:
+        host: python-app2
+        subset: v1
+    timeout: 10s
+    retries:
+      attempts: 3
+      perTryTimeout: 3s
+      retryOn: 5xx,connect-failure,refused-stream,gateway-error,envoy-ratelimited

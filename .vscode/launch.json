@@ -1,0 +1,65 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "调试 python-app (商品服务 :8080)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "python_app.main",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "env": {
+        "APP_PORT": "8080",
+        "APP_MODE": "DEV",
+        "LOG_LEVEL": "debug",
+        "DB_HOST": "localhost",
+        "DB_PORT": "5432",
+        "DB_USER": "app_user",
+        "DB_NAME": "app_db",
+        "DB_PASSWORD": "app_password",
+        "NATS_URL": "nats://localhost:4222"
+      },
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "调试 python-app2 (订单服务 :8081)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "python_app2.main",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "env": {
+        "APP_PORT": "8081",
+        "APP_MODE": "DEV",
+        "LOG_LEVEL": "debug",
+        "DB_HOST": "localhost",
+        "DB_PORT": "5433",
+        "DB_USER": "app2_user",
+        "DB_NAME": "app2_db",
+        "DB_PASSWORD": "app2_password",
+        "NATS_URL": "nats://localhost:4222",
+        "ITEM_SERVICE_URL": "http://localhost:8080"
+      },
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "附加到运行中的进程 (Attach)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "localhost",
+        "port": 5678
+      },
+      "justMyCode": false
+    }
+  ],
+  "compounds": [
+    {
+      "name": "同时调试两个服务",
+      "configurations": ["调试 python-app (商品服务 :8080)", "调试 python-app2 (订单服务 :8081)"],
+      "stopAll": true
+    }
+  ]
+}

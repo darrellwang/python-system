@@ -1,0 +1,149 @@
+# ============================================
+# API 网关路由配置 - VirtualService
+# /rest/v1/items  -> python-app:8080
+# /rest/v1/orders -> python-app2:8081
+#
+# 使用:
+#   kubectl apply -f virtual-service-gateway.yaml
+#   curl http://$INGRESS_IP/rest/v1/items -H "Host: api.example.com"
+# ============================================
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: python-system-routes
+  namespace: default
+  labels:
+    app: python-system
+    component: api-gateway
+spec:
+  hosts:
+  - "api.example.com"
+  - "*.example.com"
+  - "localhost"
+  gateways:
+  - python-system-gateway
+  http:
+  # 路由 1: Item 服务 (python-app)
+  - name: "items-route"
+    match:
+    - uri:
+        prefix: /rest/v1/items
+    route:
+    - destination:
+        host: python-app
+        port:
+          number: 8080
+        subset: v1
+      weight: 100
+    # 金丝雀示例 (可选): subset v2 weight 10
+    corsPolicy:
+      allowOrigins:
+      - regex: "https://.*\\.example\\.com"
+      - exact: "http://localhost:3000"
+      - exact: "http://localhost:8080"
+      allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+      - HEAD
+      allowHeaders:
+      - Content-Type
+      - Authorization
+      - X-Request-ID
+      - X-Organization-ID
+      - X-User-ID
+      - X-API-Key
+      - Accept
+      - Origin
+      - User-Agent
+      exposeHeaders:
+      - X-Request-ID
+      - X-Rate-Limit-Limit
+      - X-Rate-Limit-Remaining
+      - X-Rate-Limit-Reset
+      allowCredentials: true
+      maxAge: 24h
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+      retryOn: "5xx,connect-failure,refused-stream,gateway-error,envoy-ratelimited,retriable-status-codes"
+    headers:
+      response:
+        set:
+          x-powered-by: "python-system"
+          x-service: "python-app"
+
+  # 路由 2: Order 服务 (python-app2)
+  - name: "orders-route"
+    match:
+    - uri:
+        prefix: /rest/v1/orders
+    route:
+    - destination:
+        host: python-app2
+        port:
+          number: 8081
+        subset: v1
+      weight: 100
+    corsPolicy:
+      allowOrigins:
+      - regex: "https://.*\\.example\\.com"
+      - exact: "http://localhost:3000"
+      allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+      - OPTIONS
+      allowHeaders:
+      - Content-Type
+      - Authorization
+      - X-Request-ID
+      - X-Organization-ID
+      - X-User-ID
+      allowCredentials: true
+      maxAge: 24h
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+      retryOn: "5xx,connect-failure,refused-stream,gateway-error"
+    headers:
+      response:
+        set:
+          x-powered-by: "python-system"
+          x-service: "python-app2"
+
+  # 路由 3: 健康检查 (不重试、短超时)
+  - name: "health-check-route"
+    match:
+    - uri:
+        prefix: /admin/health
+    route:
+    - destination:
+        host: python-app
+        port:
+          number: 8080
+    retries:
+      attempts: 0
+    timeout: 5s
+
+  # 默认路由 (404)
+  - name: "default-route"
+    route:
+    - destination:
+        host: python-app
+        port:
+          number: 8080
+    fault:
+      abort:
+        percentage:
+          value: 100
+        httpStatus: 404
