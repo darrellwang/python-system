@@ -43,11 +43,13 @@ class Order(BaseModel):
 
 
 class CreateOrderItemReq(BaseModel):
-    """DTO for one line item at creation."""
+    """DTO for one line item at creation.
+
+    Price is taken from the Item service catalog, not the client.
+    """
 
     item_id: str
     quantity: int
-    price: float
 
 
 class CreateOrderRequest(BaseModel):
@@ -71,6 +73,7 @@ class ItemView(BaseModel):
     name: str
     description: str
     status: str
+    price: float
     tags: list[str] = []
 
 

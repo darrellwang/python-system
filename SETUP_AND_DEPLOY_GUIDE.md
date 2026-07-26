@@ -328,22 +328,22 @@ curl http://localhost:8080/metrics                  # Prometheus 指标
 # 第 1 步：创建商品
 ITEM_ID=$(curl -s -X POST http://localhost:8080/rest/v1/items \
   -H "Content-Type: application/json" \
-  -d '{"name": "widget A", "description": "a quality component", "tags": ["demo"]}' \
+  -d '{"name": "widget A", "description": "a quality component", "price": 9.99, "tags": ["demo"]}' \
   | jq -r '.data.id')
 echo "created item: $ITEM_ID"
 
-# 第 2 步：创建订单（app2 会同步 HTTP 调用 app 校验商品存在且为 active）
+# 第 2 步：创建订单（价格取自 Item 目录价；app2 HTTP 校验商品存在且为 active）
 ORDER_ID=$(curl -s -X POST http://localhost:8081/rest/v1/orders \
   -H "Content-Type: application/json" \
-  -d "{\"note\": \"first order\", \"items\": [{\"item_id\": \"$ITEM_ID\", \"quantity\": 2, \"price\": 9.99}]}" \
+  -d "{\"note\": \"first order\", \"items\": [{\"item_id\": \"$ITEM_ID\", \"quantity\": 2}]}" \
   | jq -r '.data.id')
 echo "created order: $ORDER_ID"
 
-# 第 3 步：删除商品（app 发布 item.deleted 事件到 NATS）
+# 第 3 步：删除商品（outbox → JetStream item.deleted）
 curl -s -X DELETE "http://localhost:8080/rest/v1/items/$ITEM_ID" -o /dev/null -w "%{http_code}\n"
 
-# 第 4 步：稍等片刻，验证订单已被自动取消（app2 消费事件触发）
-sleep 1
+# 第 4 步：稍等片刻，验证订单已被自动取消（app2 消费事件并按 DB 查询 pending 订单）
+sleep 2
 curl -s "http://localhost:8081/rest/v1/orders/$ORDER_ID" | jq '.data.status'
 # 预期输出: "canceled"
 ```
@@ -550,7 +550,9 @@ make istio-dashboard
 - [ ] 配置资源 requests/limits 与 HPA（Chart values 已内置：2~10 副本，CPU 80%）
 - [ ] 配置 CORS 白名单（`CORS_ALLOWED_ORIGINS` 不要使用 `*`；PROD 模式下配置校验会输出 WARNING）
 - [ ] 启用 TLS：网关层用 cert-manager（`gateway.yaml`）；服务间 mTLS 由 Istio 自动完成；如需应用层直连 TLS，设置 `TLS_ENABLED=true` + `TLS_CERT_FILE`/`TLS_KEY_FILE`
-- [ ] NATS JetStream 开启持久化（Chart 已挂 PVC），避免事件丢失
+- [ ] NATS JetStream 开启持久化（Chart 已挂 PVC）；应用侧 Outbox + JetStream durable consumer 已落地
+- [ ] 覆盖 `AUTH_ENABLED` / `JWT_SECRET`（经 Secret `python-system-secrets` 注入）
+- [ ] DB 密码经 Secret 注入，勿把明文写进 Deployment env
 - [ ] 确认只启用 Istio Gateway 一个入口（本 Chart `ingress.enabled` 默认 `false`，避免双入口绕过 Mesh 治理）
 - [ ] Prometheus 抓取 `/metrics` 端点（指标名与 Go 版一致，可复用同一套 Grafana 看板与告警）
 
@@ -639,10 +641,10 @@ make istio-all         # Istio 一键部署（install + deploy + governance + ve
 | 消息队列 | nats.go | nats-py（Pub/Sub、Queue Group、Request-Reply 一一对应） |
 | 日志 | zerolog（DEV console / PROD JSON） | structlog（ConsoleRenderer / JSONRenderer） |
 | Metrics | promhttp + 自定义中间件 | prometheus-client + 纯 ASGI 中间件（指标名相同） |
-| 中间件链 | chi middleware | Starlette/纯 ASGI middleware（CORS→RequestID→MaxBody→ContentType→Metrics→Logging） |
+| 中间件链 | chi middleware | Starlette/纯 ASGI middleware（CORS→RequestID→Auth→MaxBody→ContentType→Metrics→Logging） |
 | 统一响应 | `httputil.JSON{success,data,error}` | 同款 JSON 信封（`httputil.ok/created/error`） |
 | 错误模型 | `apperror.AppError{code,message}` | `apperror.AppError(status_code,message)` + FastAPI 异常处理器 |
-| 后台发事件 | goroutine + `context.WithoutCancel` | `asyncio.create_task`（`_publish_async`） |
+| 可靠发事件 | Outbox / JetStream（按 Go 版对齐） | Transactional Outbox + JetStream relay + durable ack |
 | 服务间 HTTP | 自研 `httpclient`（解信封） | `ServiceClient`（httpx，解信封 + 错误映射） |
 | 测试 | `go test -race`（内存 fake） | pytest + pytest-asyncio（内存 fake） |
 | Lint | golangci-lint | Ruff（E/F/I/UP/B/SIM） |

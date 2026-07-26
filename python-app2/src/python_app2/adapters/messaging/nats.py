@@ -1,14 +1,13 @@
-"""NATS implementation of OrderEventPublisher.
+"""Builds order domain events for the transactional outbox.
 
-Mirrors golang-app2/internal/adapter/messaging/nats.go.
+Events are persisted with the business write and relayed to JetStream.
 """
 
 import uuid
 from datetime import UTC, datetime
 
-from nats.aio.client import Client as NatsClient
-
 from python_app2.domain import Order
+from python_commons.outbox import OutboxEvent
 from python_events import (
     Event,
     OrderCanceledData,
@@ -29,15 +28,9 @@ def _event_items(order: Order) -> list[OrderItem]:
 
 
 class NatsOrderPublisher:
-    """Publishes order domain events via NATS."""
+    """Builds outbox payloads for order domain events."""
 
-    def __init__(self, conn: NatsClient) -> None:
-        self._conn = conn
-
-    async def _publish(self, subject: str, event: Event) -> None:
-        await self._conn.publish(subject, event.model_dump_json().encode())
-
-    async def publish_order_created(self, order: Order) -> None:
+    def build_order_created(self, order: Order) -> OutboxEvent:
         event: Event[OrderCreatedData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ORDER_CREATED,
@@ -50,9 +43,9 @@ class NatsOrderPublisher:
                 status=str(order.status),
             ),
         )
-        await self._publish(Subjects.ORDER_CREATED, event)
+        return OutboxEvent(subject=Subjects.ORDER_CREATED, payload=event.model_dump_json().encode(), id=event.id)
 
-    async def publish_order_updated(self, order: Order) -> None:
+    def build_order_updated(self, order: Order) -> OutboxEvent:
         event: Event[OrderUpdatedData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ORDER_UPDATED,
@@ -65,9 +58,9 @@ class NatsOrderPublisher:
                 status=str(order.status),
             ),
         )
-        await self._publish(Subjects.ORDER_UPDATED, event)
+        return OutboxEvent(subject=Subjects.ORDER_UPDATED, payload=event.model_dump_json().encode(), id=event.id)
 
-    async def publish_order_canceled(self, order: Order, reason: str) -> None:
+    def build_order_canceled(self, order: Order, reason: str) -> OutboxEvent:
         event: Event[OrderCanceledData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ORDER_CANCELED,
@@ -75,4 +68,4 @@ class NatsOrderPublisher:
             timestamp=datetime.now(UTC),
             data=OrderCanceledData(id=order.id, reason=reason),
         )
-        await self._publish(Subjects.ORDER_CANCELED, event)
+        return OutboxEvent(subject=Subjects.ORDER_CANCELED, payload=event.model_dump_json().encode(), id=event.id)

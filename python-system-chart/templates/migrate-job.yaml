@@ -1,0 +1,85 @@
+{{- /* Optional one-shot migrate Jobs (post-install). Prefer Deployment initContainers. */ -}}
+{{- if and .Values.migrations.enabled .Values.migrations.useJobs }}
+{{- $registry := .Values.global.imageRegistry -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: python-app-migrate
+  labels:
+    app: python-app-migrate
+    release: {{ .Release.Name }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: python-app-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: "{{ if $registry }}{{ $registry }}/{{ end }}{{ .Values.pythonApp.image.repository }}:{{ .Values.pythonApp.image.tag }}"
+          imagePullPolicy: {{ .Values.pythonApp.image.pullPolicy }}
+          command: ["alembic", "-c", "python-app/alembic.ini", "upgrade", "head"]
+          workingDir: /app
+          env:
+            - name: DB_HOST
+              value: postgres-app
+            - name: DB_PORT
+              value: "{{ .Values.postgresApp.port }}"
+            - name: DB_USER
+              value: {{ .Values.postgresApp.user | quote }}
+            - name: DB_NAME
+              value: {{ .Values.postgresApp.db | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app-password
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: python-app2-migrate
+  labels:
+    app: python-app2-migrate
+    release: {{ .Release.Name }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "6"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app: python-app2-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: "{{ if $registry }}{{ $registry }}/{{ end }}{{ .Values.pythonApp2.image.repository }}:{{ .Values.pythonApp2.image.tag }}"
+          imagePullPolicy: {{ .Values.pythonApp2.image.pullPolicy }}
+          command: ["alembic", "-c", "python-app2/alembic.ini", "upgrade", "head"]
+          workingDir: /app
+          env:
+            - name: DB_HOST
+              value: postgres-app2
+            - name: DB_PORT
+              value: "{{ .Values.postgresApp2.port }}"
+            - name: DB_USER
+              value: {{ .Values.postgresApp2.user | quote }}
+            - name: DB_NAME
+              value: {{ .Values.postgresApp2.db | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app2-password
+{{- end }}

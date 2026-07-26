@@ -25,6 +25,7 @@ class Item(BaseModel):
     name: str
     description: str
     status: ItemStatus
+    price: float
     tags: list[str] = []
     created_at: datetime
     updated_at: datetime
@@ -35,6 +36,7 @@ class CreateItemRequest(BaseModel):
 
     name: str
     description: str = ""
+    price: float
     tags: list[str] = []
 
 
@@ -44,6 +46,7 @@ class UpdateItemRequest(BaseModel):
     name: str | None = None
     description: str | None = None
     status: ItemStatus | None = None
+    price: float | None = None
     tags: list[str] | None = None
 
 
@@ -54,6 +57,7 @@ class ItemView(BaseModel):
     name: str
     description: str
     status: ItemStatus
+    price: float
     tags: list[str] = []
 
 

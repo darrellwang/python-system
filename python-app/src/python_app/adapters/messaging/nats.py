@@ -1,14 +1,13 @@
-"""NATS implementation of ItemEventPublisher.
+"""Builds item domain events for the transactional outbox.
 
-Mirrors golang-app/internal/adapter/messaging/nats.go.
+Events are persisted with the business write and relayed to JetStream.
 """
 
 import uuid
 from datetime import UTC, datetime
 
-from nats.aio.client import Client as NatsClient
-
 from python_app.domain import Item
+from python_commons.outbox import OutboxEvent
 from python_events import (
     Event,
     ItemCreatedData,
@@ -21,15 +20,9 @@ SOURCE = "python-app"
 
 
 class NatsItemPublisher:
-    """Publishes item domain events via NATS."""
+    """Builds outbox payloads for item domain events."""
 
-    def __init__(self, conn: NatsClient) -> None:
-        self._conn = conn
-
-    async def _publish(self, subject: str, event: Event) -> None:
-        await self._conn.publish(subject, event.model_dump_json().encode())
-
-    async def publish_item_created(self, item: Item) -> None:
+    def build_item_created(self, item: Item) -> OutboxEvent:
         event: Event[ItemCreatedData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ITEM_CREATED,
@@ -40,12 +33,13 @@ class NatsItemPublisher:
                 name=item.name,
                 description=item.description,
                 status=str(item.status),
+                price=item.price,
                 tags=item.tags,
             ),
         )
-        await self._publish(Subjects.ITEM_CREATED, event)
+        return OutboxEvent(subject=Subjects.ITEM_CREATED, payload=event.model_dump_json().encode(), id=event.id)
 
-    async def publish_item_updated(self, item: Item) -> None:
+    def build_item_updated(self, item: Item) -> OutboxEvent:
         event: Event[ItemUpdatedData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ITEM_UPDATED,
@@ -56,12 +50,13 @@ class NatsItemPublisher:
                 name=item.name,
                 description=item.description,
                 status=str(item.status),
+                price=item.price,
                 tags=item.tags,
             ),
         )
-        await self._publish(Subjects.ITEM_UPDATED, event)
+        return OutboxEvent(subject=Subjects.ITEM_UPDATED, payload=event.model_dump_json().encode(), id=event.id)
 
-    async def publish_item_deleted(self, item_id: str) -> None:
+    def build_item_deleted(self, item_id: str) -> OutboxEvent:
         event: Event[ItemDeletedData] = Event(
             id=str(uuid.uuid4()),
             type=Subjects.ITEM_DELETED,
@@ -69,4 +64,4 @@ class NatsItemPublisher:
             timestamp=datetime.now(UTC),
             data=ItemDeletedData(id=item_id),
         )
-        await self._publish(Subjects.ITEM_DELETED, event)
+        return OutboxEvent(subject=Subjects.ITEM_DELETED, payload=event.model_dump_json().encode(), id=event.id)

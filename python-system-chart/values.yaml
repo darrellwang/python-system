@@ -51,7 +51,8 @@ postgresApp:
   port: 5432
   db: app_db
   user: app_user
-  password: change-me   # 生产必须修改，建议改用 Kubernetes Secret 注入
+  # Injected via Secret python-system-secrets (templates/secrets.yaml). Override in prod.
+  password: change-me
   persistence:
     enabled: true
     size: 8Gi
@@ -62,7 +63,7 @@ postgresApp2:
   port: 5432
   db: app2_db
   user: app2_user
-  password: change-me   # 生产必须修改
+  password: change-me
   persistence:
     enabled: true
     size: 8Gi
@@ -75,6 +76,20 @@ nats:
     enabled: true
     size: 5Gi
 
+migrations:
+  # Run alembic via Deployment initContainers (recommended).
+  enabled: true
+  # Optional post-install Jobs in addition to initContainers (usually leave false).
+  useJobs: false
+
+auth:
+  enabled: true
+  jwtSecret: change-me-jwt-secret
+
+otel:
+  enabled: false
+  exporterEndpoint: ""
+
 # 经典 Ingress 默认关闭：生产环境统一走 Istio Gateway，
 # 避免双入口绕过 Mesh 治理（对应 golang-system 已知问题 #1 的修正）。
 ingress:
@@ -86,4 +101,4 @@ ingress:
 cors:
   allowedOrigins: ["https://app.example.com"]
   allowedMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
-  allowedHeaders: ["Content-Type", "X-Request-ID", "X-Organization-ID", "X-User-ID"]
+  allowedHeaders: ["Content-Type", "Authorization", "X-Request-ID", "X-Organization-ID", "X-User-ID"]

@@ -92,16 +92,19 @@
 
 关键实现细节：
 
-- **异步发布事件**：业务操作（创建/更新/删除）先写库，再用 `asyncio.create_task` 后台发布事件，不阻塞请求路径；发布失败只记日志不吞掉（事件丢失是 P0）。
-- **订单跟踪表**：app2 内存维护 `item_id -> order_ids` 映射，消费 `item.deleted` 时批量自动取消 pending 订单并发布 `order.canceled`。
+- **Transactional Outbox + JetStream**：业务写库与 `outbox_events` 同事务；`OutboxRelay` 后台把未发布行投递到 JetStream 并 ACK 标记；消费者用 durable + manual ack + queue group。
+- **订单自动取消**：app2 按 `order_items.item_id` 查库取消 pending 订单（无进程内存态，多副本安全）。
+- **订单价格**：创建订单时从 Item 服务目录价取值，客户端不可改价。
+- **JWT 鉴权**：`AUTH_ENABLED` 开启后 `/rest/*` 需 `Authorization: Bearer`；`/admin/*`、`/metrics` 保持探针可用。
 - **统一响应信封**：成功 `{"success": true, "data": ...}` / 失败 `{"success": false, "error": ...}`；`AppError` 携带 HTTP 状态码贯穿各层，由 FastAPI 异常处理器统一转信封。
-- **中间件链**（外→内）：CORS → RequestID（生成/透传 `X-Request-ID` 并绑定日志上下文）→ MaxBodySize（1 MiB）→ ContentType（REST 变更请求强制 JSON）→ Metrics（Prometheus）→ Logging（结构化访问日志）。
+- **中间件链**（外→内）：CORS → RequestID → Auth → MaxBodySize（1 MiB）→ ContentType → Metrics → Logging。
 
 ### 4. 数据与消息层
 
 - **每服务独立数据库**：PostgreSQL 16 × 2（`app_db` / `app2_db`），符合 Database-per-Service；asyncpg 连接池 + 原生 SQL（与 Go pgx 相同的查询语句）。
-- **NATS JetStream** 做事件总线：异步事件不阻塞主流程，事件契约集中在 `python-events`（Pydantic 泛型 `Event[T]` 信封 + subject 常量），与 Go 版事件 JSON 完全一致，可跨语言互通。
-- **Queue Group** 订阅：多实例部署时同组内负载均衡、防重复消费。
+- **NATS JetStream** 做领域事件总线（stream `EVENTS`，subjects `item.>` / `order.>`）；`item.get_by_id` request-reply 仍走 Core NATS。
+- **Outbox**：写路径先落库，再由 relay 发布，避免 fire-and-forget 丢事件。
+- **Queue Group + durable consumer**：多实例部署时同组内负载均衡、可重放。
 
 ### 5. 共享代码层 (uv workspace)
 

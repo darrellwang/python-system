@@ -35,6 +35,12 @@ class AppConfig(BaseSettings):
 
     item_service_url: str = "http://localhost:8080"
 
+    auth_enabled: bool = False
+    jwt_secret: str = "dev-only-change-me"
+
+    otel_enabled: bool = False
+    otel_exporter_endpoint: str = ""
+
     tls_enabled: bool = False
     tls_cert_file: str = ""
     tls_key_file: str = ""
@@ -70,6 +76,16 @@ class AppConfig(BaseSettings):
         if "*" in self.cors_allowed_headers:
             print(
                 "WARNING: CORS_ALLOWED_HEADERS is '*' in PROD mode — set explicit headers.",
+                file=sys.stderr,
+            )
+        if not self.auth_enabled:
+            print(
+                "WARNING: AUTH_ENABLED is false in PROD mode — REST APIs are open.",
+                file=sys.stderr,
+            )
+        elif self.jwt_secret == "dev-only-change-me":
+            print(
+                "WARNING: using the default JWT_SECRET in PROD mode — set a strong secret.",
                 file=sys.stderr,
             )
         return self

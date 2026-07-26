@@ -3,9 +3,7 @@
 Mirrors golang-app/internal/service/item_service.go.
 """
 
-import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import structlog
@@ -33,21 +31,23 @@ class ItemService:
     async def create_item(self, req: CreateItemRequest) -> Item:
         if not req.name:
             raise apperror.bad_input("name is required")
+        if req.price < 0:
+            raise apperror.bad_input("price must be non-negative")
         now = datetime.now(UTC)
         item = Item(
             id=str(uuid.uuid4()),
             name=req.name,
             description=req.description,
             status=ItemStatus.ACTIVE,
+            price=req.price,
             tags=req.tags,
             created_at=now,
             updated_at=now,
         )
         try:
-            await self._repo.create(item)
+            await self._repo.create(item, [self._publisher.build_item_created(item)])
         except Exception as exc:
             raise apperror.internal("create item", exc) from exc
-        self._publish_async(lambda: self._publisher.publish_item_created(item))
         return item
 
     async def get_item(self, item_id: str) -> Item:
@@ -71,57 +71,45 @@ class ItemService:
             item.description = req.description
         if req.status is not None:
             item.status = req.status
+        if req.price is not None:
+            if req.price < 0:
+                raise apperror.bad_input("price must be non-negative")
+            item.price = req.price
         if req.tags is not None:
             item.tags = req.tags
         item.updated_at = datetime.now(UTC)
         try:
-            await self._repo.update(item)
+            await self._repo.update(item, [self._publisher.build_item_updated(item)])
         except Exception as exc:
             raise apperror.internal("update item", exc) from exc
-        self._publish_async(lambda: self._publisher.publish_item_updated(item))
         return item
 
     async def delete_item(self, item_id: str) -> None:
         await self.get_item(item_id)  # raises not_found when absent
         try:
-            await self._repo.delete(item_id)
+            await self._repo.delete(item_id, [self._publisher.build_item_deleted(item_id)])
         except Exception as exc:
             raise apperror.internal("delete item", exc) from exc
-        self._publish_async(lambda: self._publisher.publish_item_deleted(item_id))
-
-    def _publish_async(self, fn: Callable[[], Awaitable[None]]) -> None:
-        """Publish a domain event without blocking the request path.
-
-        Publish failures are logged rather than silently dropped — losing
-        domain events in an event-driven architecture is a P0 concern.
-        """
-
-        async def runner() -> None:
-            try:
-                await fn()
-            except Exception as exc:
-                self._log.error("failed to publish domain event", error=str(exc))
-
-        asyncio.get_running_loop().create_task(runner())
 
     # ------------------------------------------------------------------
-    # Event handlers (driven by NATS subscriptions)
+    # Event handlers (driven by NATS JetStream subscriptions)
     # ------------------------------------------------------------------
 
     async def handle_order_created(self, evt: Event[OrderCreatedData]) -> None:
-        """Record which items are referenced by new orders."""
+        """Observe which items are referenced by new orders."""
         self._log.info("order received, recording item references", order_id=evt.data.id, items=len(evt.data.items))
         for it in evt.data.items:
             self._log.debug("item referenced", item_id=it.item_id, order_id=evt.data.id)
 
     async def handle_get_item_by_id(self, req: GetItemRequest) -> GetItemResponse:
-        """Request-reply handler for item.get_by_id."""
+        """Request-reply handler for item.get_by_id (Core NATS)."""
         item = await self.get_item(req.id)
         return GetItemResponse(
             id=item.id,
             name=item.name,
             description=item.description,
             status=str(item.status),
+            price=item.price,
             tags=item.tags,
         )
 

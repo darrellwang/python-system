@@ -17,6 +17,28 @@ spec:
         app: python-app2
         version: v1
     spec:
+      {{- if .Values.migrations.enabled }}
+      initContainers:
+        - name: migrate
+          image: "{{ if $registry }}{{ $registry }}/{{ end }}{{ .Values.pythonApp2.image.repository }}:{{ .Values.pythonApp2.image.tag }}"
+          imagePullPolicy: {{ .Values.pythonApp2.image.pullPolicy }}
+          command: ["alembic", "-c", "python-app2/alembic.ini", "upgrade", "head"]
+          workingDir: /app
+          env:
+            - name: DB_HOST
+              value: postgres-app2
+            - name: DB_PORT
+              value: "{{ .Values.postgresApp2.port }}"
+            - name: DB_USER
+              value: {{ .Values.postgresApp2.user | quote }}
+            - name: DB_NAME
+              value: {{ .Values.postgresApp2.db | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app2-password
+      {{- end }}
       containers:
         - name: python-app2
           image: "{{ if $registry }}{{ $registry }}/{{ end }}{{ .Values.pythonApp2.image.repository }}:{{ .Values.pythonApp2.image.tag }}"
@@ -39,7 +61,10 @@ spec:
             - name: DB_NAME
               value: {{ .Values.postgresApp2.db | quote }}
             - name: DB_PASSWORD
-              value: {{ .Values.postgresApp2.password | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app2-password
             - name: DB_SSLMODE
               value: "disable"
             - name: NATS_URL
@@ -48,6 +73,17 @@ spec:
               value: {{ .Values.pythonApp2.config.queueGroup | quote }}
             - name: ITEM_SERVICE_URL
               value: {{ .Values.pythonApp2.config.itemServiceUrl | quote }}
+            - name: AUTH_ENABLED
+              value: {{ .Values.auth.enabled | quote }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: jwt-secret
+            - name: OTEL_ENABLED
+              value: {{ .Values.otel.enabled | quote }}
+            - name: OTEL_EXPORTER_ENDPOINT
+              value: {{ .Values.otel.exporterEndpoint | quote }}
             - name: CORS_ALLOWED_ORIGINS
               value: {{ join "," .Values.cors.allowedOrigins | quote }}
             - name: CORS_ALLOWED_METHODS

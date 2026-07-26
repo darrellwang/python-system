@@ -3,9 +3,7 @@
 Mirrors golang-app2/internal/service/order_service.go.
 """
 
-import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import structlog
@@ -35,8 +33,6 @@ class OrderService:
         self._publisher = publisher
         self._item_client = item_client
         self._log = structlog.get_logger("order-service")
-        # item_id -> set of order_ids that reference the item (in-memory)
-        self._tracked_items: dict[str, set[str]] = {}
 
     async def create_order(self, req: CreateOrderRequest) -> Order:
         if not req.items:
@@ -53,16 +49,18 @@ class OrderService:
                 raise apperror.not_found(f"item {it.item_id}", exc) from exc
             if view.status != "active":
                 raise apperror.bad_input(f"item {it.item_id} is not active")
+            if view.price < 0:
+                raise apperror.bad_input(f"item {it.item_id} has invalid price")
             items.append(
                 OrderItem(
                     id=str(uuid.uuid4()),
                     item_id=it.item_id,
                     item_name=view.name,
-                    price=it.price,
+                    price=view.price,
                     quantity=it.quantity,
                 )
             )
-            total += it.price * it.quantity
+            total += view.price * it.quantity
 
         now = datetime.now(UTC)
         order = Order(
@@ -75,14 +73,9 @@ class OrderService:
             updated_at=now,
         )
         try:
-            await self._repo.create(order)
+            await self._repo.create(order, [self._publisher.build_order_created(order)])
         except Exception as exc:
             raise apperror.internal("create order", exc) from exc
-
-        for it in order.items:
-            self._tracked_items.setdefault(it.item_id, set()).add(order.id)
-
-        self._publish_async(lambda: self._publisher.publish_order_created(order))
         return order
 
     async def get_order(self, order_id: str) -> Order:
@@ -106,10 +99,9 @@ class OrderService:
             order.note = req.note
         order.updated_at = datetime.now(UTC)
         try:
-            await self._repo.update(order)
+            await self._repo.update(order, [self._publisher.build_order_updated(order)])
         except Exception as exc:
             raise apperror.internal("update order", exc) from exc
-        self._publish_async(lambda: self._publisher.publish_order_updated(order))
         return order
 
     async def cancel_order(self, order_id: str) -> None:
@@ -119,33 +111,17 @@ class OrderService:
         order.status = OrderStatus.CANCELED
         order.updated_at = datetime.now(UTC)
         try:
-            await self._repo.update(order)
+            await self._repo.update(order, [self._publisher.build_order_canceled(order, "user requested")])
         except Exception as exc:
             raise apperror.internal("cancel order", exc) from exc
-        self._publish_async(lambda: self._publisher.publish_order_canceled(order, "user requested"))
-
-    def _publish_async(self, fn: Callable[[], Awaitable[None]]) -> None:
-        """Publish a domain event without blocking the request path.
-
-        Publish failures are logged rather than silently dropped — losing
-        domain events in an event-driven architecture is a P0 concern.
-        """
-
-        async def runner() -> None:
-            try:
-                await fn()
-            except Exception as exc:
-                self._log.error("failed to publish domain event", error=str(exc))
-
-        asyncio.get_running_loop().create_task(runner())
 
     # ------------------------------------------------------------------
-    # Event handlers (driven by NATS subscriptions)
+    # Event handlers (driven by NATS JetStream subscriptions)
     # ------------------------------------------------------------------
 
     async def handle_item_deleted(self, evt: Event[ItemDeletedData]) -> None:
-        """Auto-cancel pending orders that reference the deleted item."""
-        order_ids = list(self._tracked_items.get(evt.data.id, ()))
+        """Auto-cancel pending orders that reference the deleted item (DB-backed)."""
+        order_ids = await self._repo.list_pending_ids_by_item_id(evt.data.id)
         for order_id in order_ids:
             try:
                 order = await self._repo.get_by_id(order_id)
@@ -156,19 +132,19 @@ class OrderService:
             order.status = OrderStatus.CANCELED
             order.updated_at = datetime.now(UTC)
             try:
-                await self._repo.update(order)
+                await self._repo.update(
+                    order,
+                    [self._publisher.build_order_canceled(order, "referenced item was deleted")],
+                )
             except Exception as exc:
                 self._log.error("auto-cancel update failed", order_id=order_id, error=str(exc))
                 continue
             self._log.info("order auto-canceled due to item deletion", order_id=order_id, item_id=evt.data.id)
-            try:
-                await self._publisher.publish_order_canceled(order, "referenced item was deleted")
-            except Exception as exc:
-                self._log.error("failed to publish auto-cancel event", order_id=order_id, error=str(exc))
 
     async def handle_item_updated(self, evt: Event[ItemUpdatedData]) -> None:
         self._log.info(
             "item updated, invalidating caches and recording change log",
             item_id=evt.data.id,
             new_status=evt.data.status,
+            new_price=evt.data.price,
         )

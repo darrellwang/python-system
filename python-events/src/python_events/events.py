@@ -58,6 +58,7 @@ class ItemCreatedData(BaseModel):
     name: str
     description: str
     status: str
+    price: float
     tags: list[str] = []
 
 
@@ -68,6 +69,7 @@ class ItemUpdatedData(BaseModel):
     name: str
     description: str
     status: str
+    price: float
     tags: list[str] = []
 
 
@@ -134,4 +136,5 @@ class GetItemResponse(BaseModel):
     name: str
     description: str
     status: str
+    price: float
     tags: list[str] = []

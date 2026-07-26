@@ -29,7 +29,10 @@ spec:
             - name: POSTGRES_USER
               value: {{ .Values.postgresApp.user | quote }}
             - name: POSTGRES_PASSWORD
-              value: {{ .Values.postgresApp.password | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app-password
           {{- if .Values.postgresApp.persistence.enabled }}
           volumeMounts:
             - name: data
@@ -107,7 +110,10 @@ spec:
             - name: POSTGRES_USER
               value: {{ .Values.postgresApp2.user | quote }}
             - name: POSTGRES_PASSWORD
-              value: {{ .Values.postgresApp2.password | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: python-system-secrets
+                  key: postgres-app2-password
           {{- if .Values.postgresApp2.persistence.enabled }}
           volumeMounts:
             - name: data

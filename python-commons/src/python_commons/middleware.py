@@ -131,6 +131,56 @@ class MetricsMiddleware:
                 prom.ERRORS_TOTAL.labels(method=method, path=path, status=str(status)).inc()
 
 
+class AuthMiddleware:
+    """Optional JWT bearer auth for /rest/* routes.
+
+    When enabled is False the middleware is a no-op. Admin, metrics, and
+    OpenAPI paths stay open so probes and docs keep working.
+    """
+
+    _PUBLIC_PREFIXES = ("/admin/", "/metrics", "/docs", "/redoc", "/openapi.json")
+
+    def __init__(self, app: ASGIApp, *, enabled: bool, jwt_secret: str) -> None:
+        self.app = app
+        self.enabled = enabled
+        self.jwt_secret = jwt_secret
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.enabled:
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        if not path.startswith("/rest/") or any(path.startswith(p) for p in self._PUBLIC_PREFIXES):
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        auth = headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            await _json_error(send, 401, "missing bearer token")
+            return
+        token = auth[7:].strip()
+        if not token:
+            await _json_error(send, 401, "missing bearer token")
+            return
+
+        from python_commons import apperror
+        from python_commons.auth import verify_token
+
+        try:
+            user = verify_token(self.jwt_secret, token)
+        except apperror.AppError as exc:
+            await _json_error(send, exc.status_code, exc.message)
+            return
+
+        structlog.contextvars.bind_contextvars(user_id=user.subject)
+        scope.setdefault("state", {})
+        if isinstance(scope["state"], dict):
+            scope["state"]["user"] = user
+        await self.app(scope, receive, send)
+
+
 class LoggingMiddleware:
     """Structured access log for every HTTP request."""
 

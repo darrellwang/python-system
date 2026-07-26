@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncpg
 
 from python_app2.domain import Order, OrderItem
+from python_commons.outbox import OutboxEvent, insert_events
 
 
 class OrderPostgresRepository:
@@ -16,7 +17,7 @@ class OrderPostgresRepository:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    async def create(self, order: Order) -> None:
+    async def create(self, order: Order, outbox_events: list[OutboxEvent] | None = None) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 """
@@ -35,6 +36,7 @@ class OrderPostgresRepository:
                 VALUES ($1, $2, $3, $4, $5, $6)""",
                 [(it.id, order.id, it.item_id, it.item_name, it.price, it.quantity) for it in order.items],
             )
+            await insert_events(conn, outbox_events or [])
 
     async def get_by_id(self, order_id: str) -> Order:
         row = await self._pool.fetchrow(
@@ -60,15 +62,29 @@ class OrderPostgresRepository:
         items = await self._fetch_items([row["id"] for row in rows])
         return [_row_to_order(row, items.get(row["id"], [])) for row in rows], int(total)
 
-    async def update(self, order: Order) -> None:
-        await self._pool.execute(
-            "UPDATE orders SET status=$1, total=$2, note=$3, updated_at=$4 WHERE id=$5",
-            str(order.status),
-            order.total,
-            order.note,
-            order.updated_at,
-            order.id,
+    async def update(self, order: Order, outbox_events: list[OutboxEvent] | None = None) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "UPDATE orders SET status=$1, total=$2, note=$3, updated_at=$4 WHERE id=$5",
+                str(order.status),
+                order.total,
+                order.note,
+                order.updated_at,
+                order.id,
+            )
+            await insert_events(conn, outbox_events or [])
+
+    async def list_pending_ids_by_item_id(self, item_id: str) -> list[str]:
+        rows = await self._pool.fetch(
+            """
+            SELECT DISTINCT o.id
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.id
+            WHERE oi.item_id = $1 AND o.status = 'pending'
+            """,
+            item_id,
         )
+        return [row["id"] for row in rows]
 
     async def _fetch_items(self, order_ids: list[str]) -> dict[str, list[OrderItem]]:
         if not order_ids:
