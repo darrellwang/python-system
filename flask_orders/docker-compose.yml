@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+      POSTGRES_DB: orders
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      # 切换为 PostgreSQL，覆盖默认 SQLite
+      DATABASE_URL: postgres://orders:orders@db:5432/orders
+      SECRET_KEY: docker-secret-change-me
+    depends_on:
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "flask --app run.py init-db &&
+             flask --app run.py run --host=0.0.0.0 --port=5000"
+
+volumes:
+  pgdata:
